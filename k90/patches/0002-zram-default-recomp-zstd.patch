@@ -1,0 +1,113 @@
+From: K90 build <k90@localhost>
+Date: Tue, 22 Dec 2026 12:20:00 +0800
+Subject: [PATCH] zram: make zstd the default secondary recompression algorithm
+
+Add CONFIG_ZRAM_DEF_RECOMP_ZSTD (depends on ZRAM_MULTI_COMP &&
+CRYPTO_ZSTD) which registers "zstd" as the default secondary
+(recompression) algorithm for zram devices.  This makes
+/sys/block/zramX/recomp_algorithm select zstd at priority 1 without
+userspace having to write recomp_algorithm before setting disksize.
+
+The default secondary pointer is restored from zram_add() and from
+zram_reset_device(), where 6.6.118 restores default_compressor (6.6.163
+moved that restoration into zram_destroy_comps()).  comp_algorithm_set()
+and zram_destroy_comps() must not kfree() this statically defined string,
+so both now use a small helper covering both default_compressor and
+default_recompressor.  A userspace-supplied algorithm is still
+kstrdup()ed and freed normally.
+
+No exported symbols or KMI ABI are changed.
+
+Signed-off-by: K90 build <k90@localhost>
+---
+ drivers/block/zram/Kconfig    | 10 ++++++++++
+ drivers/block/zram/zram_drv.c | 24 ++++++++++++++++++++++--
+ 2 files changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/block/zram/Kconfig b/drivers/block/zram/Kconfig
+index 1dea5eadd..e914c5079 100644
+--- a/drivers/block/zram/Kconfig
++++ b/drivers/block/zram/Kconfig
+@@ -131,3 +131,13 @@ config ZRAM_MULTI_COMP
+ 	  re-compress pages using a potentially slower but more effective
+ 	  compression algorithm. Note, that IDLE page recompression
+ 	  requires ZRAM_TRACK_ENTRY_ACTIME.
++
++config ZRAM_DEF_RECOMP_ZSTD
++	bool "zstd as default secondary recompression algorithm"
++	depends on ZRAM_MULTI_COMP && CRYPTO_ZSTD
++	help
++	  Register zstd as the default secondary (recompression) algorithm
++	  for zram devices. This selects zstd at priority 1 in
++	  /sys/block/zramX/recomp_algorithm without userspace configuration.
++	  The secondary algorithm can still be changed at runtime via
++	  /sys/block/zramX/recomp_algorithm before setting disksize.
+diff --git a/drivers/block/zram/zram_drv.c b/drivers/block/zram/zram_drv.c
+index ed5d51da5..71a16a1f8 100644
+--- a/drivers/block/zram/zram_drv.c
++++ b/drivers/block/zram/zram_drv.c
+@@ -42,6 +42,9 @@ static DEFINE_MUTEX(zram_index_mutex);
+ 
+ static int zram_major;
+ static const char *default_compressor = CONFIG_ZRAM_DEF_COMP;
++#ifdef CONFIG_ZRAM_DEF_RECOMP_ZSTD
++static const char *default_recompressor = "zstd";
++#endif
+ 
+ /* Module params (documentation at end) */
+ static unsigned int num_devices = 1;
+@@ -982,10 +985,21 @@ static ssize_t max_comp_streams_store(struct device *dev,
+ 	return len;
+ }
+ 
++static bool is_static_comp_algorithm(const char *alg)
++{
++	if (alg == default_compressor)
++		return true;
++#ifdef CONFIG_ZRAM_DEF_RECOMP_ZSTD
++	if (alg == default_recompressor)
++		return true;
++#endif
++	return false;
++}
++
+ static void comp_algorithm_set(struct zram *zram, u32 prio, const char *alg)
+ {
+ 	/* Do not free statically defined compression algorithms */
+-	if (zram->comp_algs[prio] != default_compressor)
++	if (!is_static_comp_algorithm(zram->comp_algs[prio]))
+ 		kfree(zram->comp_algs[prio]);
+ 
+ 	zram->comp_algs[prio] = alg;
+@@ -2083,7 +2097,7 @@ static void zram_destroy_comps(struct zram *zram)
+ 
+ 	for (prio = ZRAM_PRIMARY_COMP; prio < ZRAM_MAX_COMPS; prio++) {
+ 		/* Do not free statically defined compression algorithms */
+-		if (zram->comp_algs[prio] != default_compressor)
++		if (!is_static_comp_algorithm(zram->comp_algs[prio]))
+ 			kfree(zram->comp_algs[prio]);
+ 		zram->comp_algs[prio] = NULL;
+ 	}
+@@ -2108,6 +2122,9 @@ static void zram_reset_device(struct zram *zram)
+ 	reset_bdev(zram);
+ 
+ 	comp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);
++#ifdef CONFIG_ZRAM_DEF_RECOMP_ZSTD
++	comp_algorithm_set(zram, ZRAM_SECONDARY_COMP, default_recompressor);
++#endif
+ 	up_write(&zram->init_lock);
+ 	mutex_unlock(&zram->sddc_lifecycle_lock);
+ }
+@@ -2331,6 +2348,9 @@ static int zram_add(void)
+ 	snprintf(zram->disk->disk_name, 16, "zram%d", device_id);
+ 
+ 	comp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);
++#ifdef CONFIG_ZRAM_DEF_RECOMP_ZSTD
++	comp_algorithm_set(zram, ZRAM_SECONDARY_COMP, default_recompressor);
++#endif
+ 
+ 	/* Actual capacity set using sysfs (/sys/block/zram<id>/disksize */
+ 	set_capacity(zram->disk, 0);
+-- 
+2.43.0
+

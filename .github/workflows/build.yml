@@ -123,6 +123,23 @@ on:
         type: boolean
         default: true
 
+      # ==================== 设备适配 / K90 ====================
+      device:
+        description: "设备代号（留空=通用 GKI；k90=红米 K90 / annibale）"
+        required: false
+        type: string
+        default: ""
+      use_lz4kds:
+        description: "K90 专用：启用 LZ4KD/LZ4KDS 默认压缩 + 内置 ZRAM/ZSMALLOC + 多级重压缩"
+        required: false
+        type: boolean
+        default: false
+      use_zram_zstd:
+        description: "K90 专用：zstd 作为默认二级重压缩算法（需要 use_lz4kds=true）"
+        required: false
+        type: boolean
+        default: false
+
 jobs:
   build-kernel:
     name: "${{ inputs.kernel_version }}.${{ inputs.display_sub || inputs.sub_level }}-${{ inputs.android_version }}-${{ inputs.os_patch_level }}-${{ inputs.ksu_variant }}"
@@ -171,7 +188,33 @@ jobs:
           echo "NTSync        : ${{ inputs.droidspaces_ntsync }}"
           echo "兼容跳过      : ${{ inputs.skip_incompatible }}"
           echo "产物上传模式  : ${{ inputs.artifact_upload_mode }}"
+          echo "设备适配      : ${{ inputs.device || '通用 GKI' }}"
+          echo "LZ4KDS 压缩   : ${{ inputs.use_lz4kds }}"
+          echo "zstd 重压缩   : ${{ inputs.use_zram_zstd }}"
           echo "========================================"
+
+      - name: 校验设备与压缩参数
+        run: |
+          DEVICE="${{ inputs.device }}"
+          case "$DEVICE" in
+            ""|k90) ;;
+            *)
+              echo "::error title=设备参数错误::不支持的 device: $DEVICE（目前仅支持 k90）"
+              exit 1
+              ;;
+          esac
+
+          if [ "${{ inputs.use_lz4kds }}" = "true" ] && [ "${{ inputs.use_zram }}" = "true" ]; then
+            echo "::error title=压缩参数冲突::use_lz4kds 与通用 use_zram 不能同时启用；K90 请保持 use_zram=false"
+            exit 1
+          fi
+
+          if [ "${{ inputs.use_zram_zstd }}" = "true" ] && [ "${{ inputs.use_lz4kds }}" != "true" ]; then
+            echo "::error title=压缩参数错误::use_zram_zstd 依赖 use_lz4kds=true（zstd 重压缩补丁需在 LZ4KDS 补丁之后应用）"
+            exit 1
+          fi
+
+          echo "参数校验通过: device=${DEVICE:-通用} use_zram=${{ inputs.use_zram }} use_lz4kds=${{ inputs.use_lz4kds }} use_zram_zstd=${{ inputs.use_zram_zstd }}"
 
       - name: 清理磁盘空间
         uses: endersonmenezes/free-disk-space@v3
@@ -298,6 +341,17 @@ jobs:
           echo "克隆 AnyKernel3..."
           git clone https://github.com/WildKernels/AnyKernel3.git -b "$ANYKERNEL_BRANCH"
           rm -rf AnyKernel3/.git
+
+          if [ "${{ inputs.device }}" = "k90" ]; then
+            K90_AK3_SH="$GITHUB_WORKSPACE/k90/anykernel.sh"
+            if [ ! -f "$K90_AK3_SH" ]; then
+              echo "::error title=K90 AnyKernel3 配置缺失::未找到 $K90_AK3_SH"
+              exit 1
+            fi
+            echo "使用 K90 专用 AnyKernel3 配置 (annibale, boot-only)..."
+            cp "$K90_AK3_SH" AnyKernel3/anykernel.sh || { echo "::error::复制 K90 anykernel.sh 失败"; exit 1; }
+            chmod +x AnyKernel3/anykernel.sh
+          fi
 
           echo "克隆 SUSFS (分支: $SUSFS_BRANCH)..."
           SUSFS_SOURCE=""
@@ -784,6 +838,9 @@ jobs:
           else
             AK3_NAME="${{ inputs.ksu_variant }}_kernel-${CONFIG}"
           fi
+          if [ "${{ inputs.device }}" = "k90" ]; then
+            AK3_NAME="K90-${AK3_NAME}"
+          fi
           echo "AK3_NAME=$AK3_NAME" >> $GITHUB_ENV
           echo "AnyKernel3 命名: $AK3_NAME"
 
@@ -846,6 +903,22 @@ jobs:
 
       - name: 备份基准 defconfig
         run: cp "$DEFCONFIG" "$DEFCONFIG.orig"
+
+      - name: 应用 K90 设备配置片段
+        if: inputs.device == 'k90'
+        run: |
+          K90_FRAGMENT="$GITHUB_WORKSPACE/config/k90.fragment"
+          if [ ! -f "$K90_FRAGMENT" ]; then
+            echo "::error title=K90 配置片段缺失::未找到 $K90_FRAGMENT"
+            exit 1
+          fi
+          echo "追加 K90 设备配置片段: $K90_FRAGMENT"
+          # 仅追加 CONFIG 行（跳过说明性注释，避免注释进入 bazel defconfig_fragment）
+          grep -E '^[[:space:]]*(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set)' "$K90_FRAGMENT" >> "$DEFCONFIG" \
+            || { echo "::error title=K90 配置片段无效::未从 $K90_FRAGMENT 读到任何 CONFIG 行"; exit 1; }
+          grep -q '^CONFIG_DEFAULT_BBR=y$' "$DEFCONFIG" || { echo "::error title=K90 配置片段校验失败::缺少 CONFIG_DEFAULT_BBR=y"; exit 1; }
+          grep -q '^CONFIG_NET_SCH_CAKE=y$' "$DEFCONFIG" || { echo "::error title=K90 配置片段校验失败::缺少 CONFIG_NET_SCH_CAKE=y"; exit 1; }
+          echo "K90 设备配置片段追加完成（保持原有 CONFIG_LOCALVERSION 命名形状）"
 
       - name: 集成 NoMount 挂载元模块
         if: inputs.use_nomount
@@ -1245,6 +1318,103 @@ jobs:
             rm -f fs/unicode/*.rej
           fi
 
+      - name: 应用 K90 LZ4KDS 补丁栈
+        if: inputs.use_lz4kds
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          set -uo pipefail
+          K90_DIR="$GITHUB_WORKSPACE/k90"
+          K90_SRC="$K90_DIR/lz4kd"
+          K90_PATCH_DIR="$K90_DIR/patches"
+          PATCH_LZ4KD="$K90_PATCH_DIR/lz4kd-6.6.118.patch"
+          PATCH_LZ4KDS="$K90_PATCH_DIR/0001-zram-lz4kds-6.6.118.patch"
+          PATCH_ZSTD="$K90_PATCH_DIR/0002-zram-default-recomp-zstd.patch"
+
+          k90_fail() {
+            echo "::error title=K90 LZ4KDS 失败::$1"
+            exit 1
+          }
+
+          # 前置检查：K90 专用特性不做静默跳过，缺资源直接显式失败
+          for d in "$K90_SRC/crypto" "$K90_SRC/include/linux" "$K90_SRC/lib/lz4k" "$K90_SRC/lib/lz4kd"; do
+            [ -d "$d" ] || k90_fail "缺少 K90 LZ4KD 源码目录: $d"
+          done
+          for p in "$PATCH_LZ4KD" "$PATCH_LZ4KDS"; do
+            [ -f "$p" ] || k90_fail "缺少 K90 补丁: $p"
+          done
+          if [ "${{ inputs.use_zram_zstd }}" = "true" ]; then
+            [ -f "$PATCH_ZSTD" ] || k90_fail "缺少 K90 zstd 重压缩补丁: $PATCH_ZSTD"
+          fi
+
+          echo "复制 LZ4KD/LZ4K 源码到内核树..."
+          cp -f "$K90_SRC/crypto/"*.c ./crypto/ || k90_fail "复制 crypto 源码失败"
+          cp -f "$K90_SRC/include/linux/"*.h ./include/linux/ || k90_fail "复制 include/linux 头文件失败"
+          rm -rf ./lib/lz4k ./lib/lz4kd
+          cp -a "$K90_SRC/lib/lz4k" ./lib/ || k90_fail "复制 lib/lz4k 失败"
+          cp -a "$K90_SRC/lib/lz4kd" ./lib/ || k90_fail "复制 lib/lz4kd 失败"
+
+          if grep -rq 'EXPORT_SYMBOL' ./lib/lz4kd; then
+            grep -rn 'EXPORT_SYMBOL' ./lib/lz4kd >&2 || true
+            k90_fail "lib/lz4kd 仍含 EXPORT_SYMBOL（会污染 KMI），请检查 k90/lz4kd 源码"
+          fi
+
+          apply_k90_patch() {
+            local patch_file="$1" log_file
+            log_file="$(mktemp)"
+            echo "应用补丁: $(basename "$patch_file")"
+            if ! patch -p1 --fuzz=0 --batch --forward --no-backup-if-mismatch < "$patch_file" > "$log_file" 2>&1; then
+              cat "$log_file"
+              find crypto lib/lz4k lib/lz4kd drivers/block/zram kernel/module -name '*.rej' -print -exec cat {} + 2>/dev/null || true
+              rm -f "$log_file"
+              k90_fail "$(basename "$patch_file") 应用失败（fuzz=0）"
+            fi
+            cat "$log_file"
+            rm -f "$log_file"
+            if find crypto lib/lz4k lib/lz4kd drivers/block/zram kernel/module -name '*.rej' -print -quit 2>/dev/null | grep -q .; then
+              find crypto lib/lz4k lib/lz4kd drivers/block/zram kernel/module -name '*.rej' -print -exec cat {} + 2>/dev/null || true
+              k90_fail "$(basename "$patch_file") 应用后残留 .rej 文件"
+            fi
+          }
+
+          apply_k90_patch "$PATCH_LZ4KD"
+          apply_k90_patch "$PATCH_LZ4KDS"
+          if [ "${{ inputs.use_zram_zstd }}" = "true" ]; then
+            apply_k90_patch "$PATCH_ZSTD"
+          else
+            echo "use_zram_zstd=false，跳过 0002 zstd 默认重压缩补丁"
+          fi
+
+          echo "校验 LZ4KD/LZ4KDS/zstd 补丁 marker..."
+          grep -qxF 'obj-$(CONFIG_CRYPTO_LZ4K) += lz4k.o' crypto/Makefile \
+            || k90_fail "marker 缺失: crypto/Makefile LZ4K 接线"
+          grep -qxF 'obj-$(CONFIG_CRYPTO_LZ4KD) += lz4kd.o' crypto/Makefile \
+            || k90_fail "marker 缺失: crypto/Makefile LZ4KD 接线"
+          grep -q '"lz4kd"' drivers/block/zram/zcomp.c \
+            || k90_fail "marker 缺失: zram zcomp.c lz4kd 后端"
+          grep -q 'config ZRAM_DEF_COMP_LZ4KD' drivers/block/zram/Kconfig \
+            || k90_fail "marker 缺失: zram Kconfig ZRAM_DEF_COMP_LZ4KD"
+          grep -q 'custom_module_blacklist' kernel/module/main.c \
+            || k90_fail "marker 缺失: kernel/module/main.c 内置模块黑名单"
+          grep -q 'config ZRAM_SDDC' drivers/block/zram/Kconfig \
+            || k90_fail "marker 缺失: zram Kconfig ZRAM_SDDC"
+          grep -q 'config ZRAM_DEF_COMP_LZ4KDS' drivers/block/zram/Kconfig \
+            || k90_fail "marker 缺失: zram Kconfig ZRAM_DEF_COMP_LZ4KDS"
+          grep -q '"lz4kds"' drivers/block/zram/zcomp.c \
+            || k90_fail "marker 缺失: zram zcomp.c lz4kds 后端"
+          grep -q 'sddc' drivers/block/zram/zram_drv.h \
+            || k90_fail "marker 缺失: zram_drv.h SDDC 集成"
+          [ -f drivers/block/zram/sddc/zram_sddc.c ] \
+            || k90_fail "缺少 LZ4KDS sddc 源码: drivers/block/zram/sddc/zram_sddc.c"
+          [ -f drivers/block/zram/sddc/zram_sddc_codec.c ] \
+            || k90_fail "缺少 LZ4KDS codec 源码: drivers/block/zram/sddc/zram_sddc_codec.c"
+          if [ "${{ inputs.use_zram_zstd }}" = "true" ]; then
+            grep -q 'config ZRAM_DEF_RECOMP_ZSTD' drivers/block/zram/Kconfig \
+              || k90_fail "marker 缺失: zram Kconfig ZRAM_DEF_RECOMP_ZSTD"
+            grep -q 'default_recompressor' drivers/block/zram/zram_drv.c \
+              || k90_fail "marker 缺失: zram_drv.c 默认 zstd 重压缩钩子"
+          fi
+          echo "K90 LZ4KDS 补丁栈与 marker 校验通过"
+
       - name: 配置 ZRAM LZ4 补丁栈
         if: inputs.use_zram
         working-directory: ${{ env.KERNEL_ROOT }}/common
@@ -1474,6 +1644,71 @@ jobs:
               grep -v '^CONFIG_ZRAM_BACKEND_' "$ZZH_PATCHES/config/zram.config" >> "$CONFIG_FILE"
             fi
           fi
+
+      - name: 配置 K90 LZ4KDS / ZRAM 选项
+        if: inputs.use_lz4kds
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          CONFIG_FILE="$DEFCONFIG"
+
+          set_cfg() {
+            local key="$1" value="$2"
+            if grep -q "^${key}=" "$CONFIG_FILE"; then
+              sed -i "s|^${key}=.*|${key}=${value}|g" "$CONFIG_FILE"
+            elif grep -q "^# ${key} is not set" "$CONFIG_FILE"; then
+              sed -i "s|^# ${key} is not set|${key}=${value}|g" "$CONFIG_FILE"
+            else
+              echo "${key}=${value}" >> "$CONFIG_FILE"
+            fi
+          }
+
+          disable_cfg() {
+            local key="$1"
+            if grep -q "^${key}=" "$CONFIG_FILE"; then
+              sed -i "s|^${key}=.*|# ${key} is not set|g" "$CONFIG_FILE"
+            elif ! grep -q "^# ${key} is not set" "$CONFIG_FILE"; then
+              echo "# ${key} is not set" >> "$CONFIG_FILE"
+            fi
+          }
+
+          # ZRAM/ZSMALLOC 编入 Image（boot-only AK3 无需重建 vendor_boot）
+          set_cfg CONFIG_ZRAM y
+          set_cfg CONFIG_ZSMALLOC y
+          set_cfg CONFIG_ZRAM_MULTI_COMP y
+          set_cfg CONFIG_ZRAM_TRACK_ENTRY_ACTIME y
+          set_cfg CONFIG_ZRAM_WRITEBACK y
+          set_cfg CONFIG_ZRAM_SDDC y
+          set_cfg CONFIG_ZRAM_DEF_COMP_LZ4KDS y
+          set_cfg CONFIG_CRYPTO_LZ4KD y
+          set_cfg CONFIG_CRYPTO_LZ4HC y
+          set_cfg CONFIG_CRYPTO_ZSTD y
+          set_cfg CONFIG_ZSTD_COMPRESS y
+          set_cfg CONFIG_ZSTD_DECOMPRESS y
+          if [ "${{ inputs.use_zram_zstd }}" = "true" ]; then
+            set_cfg CONFIG_ZRAM_DEF_RECOMP_ZSTD y
+          fi
+          # 默认主压缩固定 LZ4KDS；关闭 LZ4KD 默认项与未编入的 LZ4K（仅 LZ4KD 参与）
+          disable_cfg CONFIG_ZRAM_DEF_COMP_LZ4KD
+          disable_cfg CONFIG_CRYPTO_LZ4K
+
+          # 从模块清单移除 zram.ko / zsmalloc.ko（已编入 Image）
+          for MODULE_LIST in modules.bzl bazel/modules_private.bzl; do
+            [ -f "$MODULE_LIST" ] || continue
+            sed -i '/"drivers\/block\/zram\/zram\.ko",/d; /"mm\/zsmalloc\.ko",/d' "$MODULE_LIST"
+          done
+
+          # 写后校验
+          for cfg in CONFIG_ZRAM CONFIG_ZSMALLOC CONFIG_ZRAM_MULTI_COMP CONFIG_ZRAM_TRACK_ENTRY_ACTIME \
+            CONFIG_ZRAM_WRITEBACK CONFIG_ZRAM_SDDC CONFIG_ZRAM_DEF_COMP_LZ4KDS CONFIG_CRYPTO_LZ4KD \
+            CONFIG_CRYPTO_LZ4HC CONFIG_CRYPTO_ZSTD CONFIG_ZSTD_COMPRESS CONFIG_ZSTD_DECOMPRESS; do
+            grep -qx "${cfg}=y" "$CONFIG_FILE" || { echo "::error title=K90 ZRAM 配置写入失败::缺少 ${cfg}=y"; exit 1; }
+          done
+          if [ "${{ inputs.use_zram_zstd }}" = "true" ]; then
+            grep -qx 'CONFIG_ZRAM_DEF_RECOMP_ZSTD=y' "$CONFIG_FILE" || { echo "::error title=K90 ZRAM 配置写入失败::缺少 CONFIG_ZRAM_DEF_RECOMP_ZSTD=y"; exit 1; }
+          fi
+          grep -qx '# CONFIG_ZRAM_DEF_COMP_LZ4KD is not set' "$CONFIG_FILE" || { echo "::error title=K90 ZRAM 配置写入失败::CONFIG_ZRAM_DEF_COMP_LZ4KD 未关闭"; exit 1; }
+          grep -qx '# CONFIG_CRYPTO_LZ4K is not set' "$CONFIG_FILE" || { echo "::error title=K90 ZRAM 配置写入失败::CONFIG_CRYPTO_LZ4K 未关闭"; exit 1; }
+          echo "K90 LZ4KDS/ZRAM 配置写入完成（use_zram_zstd=${{ inputs.use_zram_zstd }}）"
 
       - name: 添加 BBG 基带保护补丁
         if: inputs.use_bbg
@@ -2074,9 +2309,13 @@ jobs:
           fi
 
           cp "$SRC_DIR/Image" ./bootimgs/
-          cp "$SRC_DIR/Image.lz4" ./bootimgs/
           cp "$SRC_DIR/Image" ./
-          cp "$SRC_DIR/Image.lz4" ./
+          if [ -f "$SRC_DIR/Image.lz4" ]; then
+            cp "$SRC_DIR/Image.lz4" ./bootimgs/
+            cp "$SRC_DIR/Image.lz4" ./
+          else
+            echo "未找到 $SRC_DIR/Image.lz4，跳过复制（K90 仅需 Image）"
+          fi
           gzip -n -k -f -9 ./Image > ./Image.gz
 
       - name: 创建 AnyKernel3 压缩包
@@ -2095,7 +2334,7 @@ jobs:
           cp -a "$ANYKERNEL3/." "$GITHUB_WORKSPACE/AnyKernel3-package/"
 
       - name: 构建 Boot 镜像 (Android 12)
-        if: inputs.android_version == 'android12'
+        if: inputs.android_version == 'android12' && inputs.device != 'k90'
         working-directory: bootimgs
         run: |
           GKI_URL=https://dl.google.com/android/gki/gki-certified-boot-android12-5.10-${{ inputs.os_patch_level }}_${{ inputs.revision }}.zip
@@ -2126,7 +2365,7 @@ jobs:
           cp ./boot-lz4.img ../${{ inputs.android_version }}-${{ inputs.kernel_version }}.${NAME_SUBLEVEL}-${{ inputs.os_patch_level }}-boot-lz4.img
 
       - name: 构建 Boot 镜像 (Android 13+)
-        if: inputs.android_version == 'android13' || inputs.android_version == 'android14' || inputs.android_version == 'android15' || inputs.android_version == 'android16' || inputs.android_version == 'android17'
+        if: inputs.device != 'k90' && (inputs.android_version == 'android13' || inputs.android_version == 'android14' || inputs.android_version == 'android15' || inputs.android_version == 'android16' || inputs.android_version == 'android17')
         working-directory: bootimgs
         run: |
           gzip -n -k -f -9 ./Image > ./Image.gz
