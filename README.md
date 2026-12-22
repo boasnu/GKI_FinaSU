@@ -31,7 +31,7 @@ Built upon [AnyKernel3](https://github.com/osm0sis/AnyKernel3), this repository 
 | 14 | 5.15 | `kernel-a14-5-15.yml` |
 | 14 | 6.1 | `kernel-a14-6-1.yml` |
 | 15 | 6.6 | `kernel-a15-6-6.yml` |
-| 15 | 6.6.118 (Redmi K90 / annibale) | `kernel-k90.yml` |
+| 15 | 6.6.163 (Redmi K90 / annibale) | `kernel-k90.yml` |
 | 16 | 6.12 | `kernel-a16-6-12.yml` |
 | 17 | 6.18 | `kernel-a17-6-18.yml` |
 | Custom | Any | `kernel-custom.yml` |
@@ -44,7 +44,7 @@ Built upon [AnyKernel3](https://github.com/osm0sis/AnyKernel3), this repository 
 | 🔀 Build Channel | Release: latest **stable** upstream Release (tag commit + same-version manager), falls back to the newest official default-branch build when the upstream only ships pre-releases; Latest: pins the default-branch HEAD and picks the newest manager build matching that version |
 | 🙈 SUSFS | Kernel-level hiding working with KSU to complete environment spoofing |
 | 💾 ZRAM LZ4 | ZRAM Compression Algorithm Patch |
-| 📱 Redmi K90 (annibale) | Dedicated 6.6.118 GKI build (`kernel-k90.yml`): **LZ4KDS (LZ4KD + SDDC)** as the default zram compressor, **zstd** as the default secondary multi-level recompression algorithm, ZRAM/ZSMALLOC built into the Image, default BBR + CAKE, and a boot-only AnyKernel3 package. See [docs/K90.md](docs/K90.md) |
+| 📱 Redmi K90 (annibale) | Dedicated 6.6.163 GKI build (`kernel-k90.yml`, AOSP `android15-6.6-lts` Merge 6.6.163 pinned by commit, kernel name `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`): **LZ4KDS (LZ4KD + SDDC)** as the default zram compressor, **zstd** as the default secondary multi-level recompression algorithm, ZRAM/ZSMALLOC built into the Image, default BBR + CAKE, and a boot-only AnyKernel3 package; all existing feature toggles remain available. See [docs/K90.md](docs/K90.md) |
 | 🛡️ BBG (Baseband Guard) | BBG patch to protect the baseband partitions from accidental wipe |
 | 🌐 Network enhancement | Optional network stack upgrade: BBRv3 backport where available (defaults to BBR v1 otherwise), full IPSet types up to 65534 sets, fq/fq_codel/cake qdisc, connmark, IPv6 NAT/masquerade, TTL/HopLimit match, WireGuard, CIFS |
 | 🔔 Re-Kernel | Optional Re-Kernel driver integration |
@@ -67,7 +67,7 @@ Built upon [AnyKernel3](https://github.com/osm0sis/AnyKernel3), this repository 
      - `最新 (HEAD)`: kernel pinned to the default-branch HEAD, and the manager is the newest build whose version matches HEAD (FinaSU uses the latest Release), so kernel and manager never drift apart
      - Both channels print the selected channel, pinned commit and manager version in the logs and the run summary
    - Feature switches: `enable_susfs`, `use_zram`, `use_bbg`, `use_net_enhance`, `use_kpm`, `skip_incompatible`, etc.
-   - **Redmi K90 (annibale)**: pick `kernel-k90.yml` instead. It pins Linux 6.6.118 (`android15-6.6-2026-01_r41`) and enables FinaSU + SUSFS + LZ4KDS (default zram compressor) + zstd multi-level recompression by default; it produces a boot-only AnyKernel3 for `annibale` only (no standalone boot.img). Details, flashing notes and risks: [docs/K90.md](docs/K90.md)
+   - **Redmi K90 (annibale)**: pick `kernel-k90.yml` instead. It pins the AOSP `android15-6.6-lts` Merge 6.6.163 commit (`9d865c8e`, Linux 6.6.163) with kernel name `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`, and enables FinaSU + SUSFS + LZ4KDS (default zram compressor) + zstd multi-level recompression by default; it produces a boot-only AnyKernel3 for `annibale` only (no standalone boot.img). Details, flashing notes and risks: [docs/K90.md](docs/K90.md)
 4. Once the build finishes, download the **Artifacts** from the run page:
    - `AnyKernel3.zip` — flashable zip (recommended; flash via custom Recovery or KSU)
    - `boot.img` / `boot-gz.img` / `boot-lz4.img` — boot images for each compression format (not produced for K90, which ships AnyKernel3 only)
@@ -158,7 +158,7 @@ A commit is a hash string representing the state of a repository at a certain po
 | 14 | 5.15 | `kernel-a14-5-15.yml` |
 | 14 | 6.1 | `kernel-a14-6-1.yml` |
 | 15 | 6.6 | `kernel-a15-6-6.yml` |
-| 15 | 6.6.118 (红米 K90 / annibale) | `kernel-k90.yml` |
+| 15 | 6.6.163 (红米 K90 / annibale) | `kernel-k90.yml` |
 | 16 | 6.12 | `kernel-a16-6-12.yml` |
 | 17 | 6.18 | `kernel-a17-6-18.yml` |
 | 自定义 | 任意 | `kernel-custom.yml` |
@@ -171,7 +171,7 @@ A commit is a hash string representing the state of a repository at a certain po
 | 🔀 构建通道 | 正式：上游最新**正式版** Release（标签提交 + 同版本管理器），上游只有预发布版时改用官方默认分支最新上传构建；最新：锁定默认分支 HEAD，管理器取与 HEAD 版本一致的最新构建 |
 | 🙈 SUSFS | 内核级隐藏，配合 KSU 完成环境伪装 |
 | 💾 ZRAM LZ4 | ZRAM 压缩算法补丁 |
-| 📱 红米 K90 (annibale) | 专用 6.6.118 GKI 构建（`kernel-k90.yml`）：**LZ4KDS（LZ4KD + SDDC）** 作为 ZRAM 默认压缩算法、**zstd** 作为默认二级多级重压缩算法、ZRAM/ZSMALLOC 编入 Image、默认 BBR + CAKE、boot-only AnyKernel3 刷入包。详见 [docs/K90.md](docs/K90.md) |
+| 📱 红米 K90 (annibale) | 专用 6.6.163 GKI 构建（`kernel-k90.yml`，源码固定为 AOSP `android15-6.6-lts` 的 Merge 6.6.163 提交，内核名 `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`）：**LZ4KDS（LZ4KD + SDDC）** 作为 ZRAM 默认压缩算法、**zstd** 作为默认二级多级重压缩算法、ZRAM/ZSMALLOC 编入 Image、默认 BBR + CAKE、boot-only AnyKernel3 刷入包；GKI_FinaSU 原有功能开关全部保留。详见 [docs/K90.md](docs/K90.md) |
 | 🛡️ BBG 基带保护 | BBG（BaseBand Guard）补丁，保护基带分区，防止基带被意外擦除 |
 | 🌐 网络增强 | 可选网络栈增强：可用版本回移 BBRv3（无 backport 时退回 BBR v1）+ IPSet 全类型（集合上限 65534）+ fq/fq_codel/cake 队列 + connmark + IPv6 NAT/伪装 + TTL/HopLimit 匹配 + WireGuard + CIFS |
 | 🔔 Re-Kernel | 可选集成 Re-Kernel 驱动 |
@@ -194,7 +194,7 @@ A commit is a hash string representing the state of a repository at a certain po
      - `最新 (HEAD)`：内核锁定默认分支 HEAD，管理器取与 HEAD 版本号一致的最新构建（FinaSU 用最新 Release），避免内核与管理器版本错位
      - 两个通道的日志与运行摘要（Summary）都会打印实际选用的通道、提交与管理器版本
    - 功能开关：`enable_susfs`、`use_zram`、`use_bbg`、`use_net_enhance`、`use_kpm`、`skip_incompatible` 等 
-   - **红米 K90 (annibale)**：改选 `kernel-k90.yml`。该工作流固定 Linux 6.6.118（`android15-6.6-2026-01_r41`），默认启用 FinaSU + SUSFS + LZ4KDS（默认 ZRAM 压缩算法）+ zstd 多级重压缩，只产出适用于 `annibale` 的 boot-only AnyKernel3（不生成独立 boot.img）。特性、刷机说明与风险见 [docs/K90.md](docs/K90.md)
+   - **红米 K90 (annibale)**：改选 `kernel-k90.yml`。该工作流固定 AOSP `android15-6.6-lts` 的 Merge 6.6.163 提交（`9d865c8e`，Linux 6.6.163），内核名 `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`，默认启用 FinaSU + SUSFS + LZ4KDS（默认 ZRAM 压缩算法）+ zstd 多级重压缩，只产出适用于 `annibale` 的 boot-only AnyKernel3（不生成独立 boot.img）。特性、刷机说明与风险见 [docs/K90.md](docs/K90.md)
 4. 构建完成后，在本次运行页面下载 **Artifacts**：
    - `AnyKernel3.zip` —— 卡刷包（推荐，配合自定义 Recovery 或 KSU 刷入）
    - `boot.img` / `boot-gz.img` / `boot-lz4.img` —— 每种压缩格式的 boot 镜像（K90 不生成，只提供 AnyKernel3）

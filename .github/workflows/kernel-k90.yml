@@ -1,4 +1,20 @@
-name: 内核构建 - 红米 K90 (annibale 6.6.118 GKI)
+# 内核构建 - 红米 K90 (annibale) GKI 6.6.163
+#
+# 目标内核名：6.6.163-android15-8-g0908354dac1b-ab16143355-4k
+#             #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026
+# 源码：AOSP android15-6.6-lts Merge 6.6.163
+#       commit 9d865c8e0a4043410af4202da662753cd6529c21
+# 说明：
+#   - sub_level=X / os_patch_level=lts / display_sub=163，由 build.yml 解析实际
+#     SUBLEVEL=163（6.6.163）；source_commit 固定到上述 6.6.163 合并提交。
+#   - build_time 默认 Thu Aug 20 09:40:32 UTC 2026，配合 build.yml 的 mkcompile_h
+#     补丁生成 "#1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026"；可自定义覆盖。
+#   - 功能开关对齐 kernel-a15-6-6.yml（含 KPM/Re-Kernel/NoMount/CVE/Droidspaces/
+#     NTSync/supp_op 等）；use_zram 固定 false，K90 走专用 LZ4KDS + zstd 栈。
+
+name: 内核构建 - 红米 K90 (annibale 6.6.163 GKI)
+
+run-name: "K90 6.6.163 · 6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026 · ${{ inputs.kernelsu_variant }}"
 
 permissions:
   contents: write
@@ -22,15 +38,15 @@ on:
           - "正式 (Release)"
           - "最新 (HEAD)"
         default: "正式 (Release)"
-      ksu_mode:
-        description: "KernelSU / SUSFS 模式"
-        required: true
-        type: choice
-        options:
-          - "关闭"
-          - "禁用SUSFS"
-          - "禁用KSU"
-        default: "关闭"
+      version:
+        description: "自定义内核版本名（留空=目标内核名 6.6.163-android15-8-g0908354dac1b-ab16143355-4k）"
+        required: false
+        type: string
+      build_time:
+        description: "自定义构建时间（默认 Thu Aug 20 09:40:32 UTC 2026 → #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026；留空=自动获取当前北京时间）"
+        required: false
+        type: string
+        default: "Thu Aug 20 09:40:32 UTC 2026"
       use_lz4kds:
         description: "启用 LZ4KD/LZ4KDS 默认压缩 + 内置 ZRAM/ZSMALLOC + 多级重压缩（K90 专用）"
         required: true
@@ -51,6 +67,11 @@ on:
         required: true
         type: boolean
         default: false
+      use_kpm:
+        description: "KPM 功能（仅SukiSU-Nova支持，开启未修补；FinaSU 将忽略）"
+        required: true
+        type: boolean
+        default: false
       use_rekernel:
         description: "启用 Re-Kernel 驱动"
         required: false
@@ -66,6 +87,35 @@ on:
         required: false
         type: boolean
         default: false
+      droidspaces:
+        description: "Droidspaces 容器支持"
+        required: false
+        type: choice
+        options:
+          - "off"
+          - "678"
+          - "123"
+          - "345"
+        default: "off"
+      droidspaces_ntsync:
+        description: "启用 Droidspaces 容器 NTSync 支持（需启用 Droidspaces）"
+        required: false
+        type: boolean
+        default: false
+      supp_op:
+        description: "启用 一加 骁龙8 Elite/Gen5 支持"
+        required: false
+        type: boolean
+        default: false
+      ksu_mode:
+        description: "KernelSU / SUSFS 模式"
+        required: true
+        type: choice
+        options:
+          - "关闭"
+          - "禁用SUSFS"
+          - "禁用KSU"
+        default: "关闭"
       artifact_upload_mode:
         description: "构建产物上传模式"
         required: true
@@ -74,15 +124,6 @@ on:
           - "仅上传 AnyKernel3.zip"
           - "上传全部"
         default: "仅上传 AnyKernel3.zip"
-      build_time:
-        description: "自定义构建时间 (留空=自动获取当前北京时间) (示例 Tue Dec  1 08:10:00 UTC 2026)"
-        required: false
-        type: string
-        default: ""
-      version:
-        description: "自定义内核版本名"
-        required: false
-        type: string
       skip_incompatible:
         description: "功能不兼容或无法使用时自动跳过该功能（不中断构建）"
         required: false
@@ -91,7 +132,7 @@ on:
 
 jobs:
   build-k90:
-    name: "6.6.118-android15-2026-01-K90-${{ inputs.kernelsu_variant }}"
+    name: "6.6.163-android15-8-g0908354dac1b-ab16143355-4k-K90-${{ inputs.kernelsu_variant }}"
     needs: get-ksu-manager
     # 管理器作业失败时不阻塞内核构建；ksuCommit / 证书为空时 build.yml 会回退到最新 Release / main HEAD
     if: ${{ !cancelled() }}
@@ -100,9 +141,11 @@ jobs:
     with:
       android_version: "android15"
       kernel_version: "6.6"
-      sub_level: "118"
-      display_sub: ""
-      os_patch_level: "2026-01"
+      sub_level: "X"
+      display_sub: "163"
+      os_patch_level: "lts"
+      # 固定源码到 android15-6.6-lts Merge 6.6.163（Linux 6.6.163，KMI gen 8）
+      source_commit: "9d865c8e0a4043410af4202da662753cd6529c21"
       device: "k90"
       ksu_variant: ${{ inputs.kernelsu_variant }}
       build_channel: ${{ inputs.build_channel }}
@@ -117,15 +160,15 @@ jobs:
       use_zram_zstd: ${{ inputs.use_zram_zstd }}
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
-      use_kpm: false
+      use_kpm: ${{ inputs.use_kpm || false }}
       use_rekernel: ${{ inputs.use_rekernel || false }}
       use_nomount: ${{ inputs.use_nomount || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
-      supp_op: false
+      supp_op: ${{ inputs.supp_op || false }}
       enable_susfs: ${{ inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
       ksu_mode: ${{ inputs.ksu_mode }}
-      droidspaces: "off"
-      droidspaces_ntsync: false
+      droidspaces: ${{ inputs.droidspaces || 'off' }}
+      droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
       artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
       skip_incompatible: ${{ inputs.skip_incompatible || false }}
 
@@ -137,16 +180,16 @@ jobs:
       build_channel: ${{ inputs.build_channel }}
       ksu_mode: ${{ inputs.ksu_mode }}
       use_nomount: ${{ inputs.use_nomount || false }}
-      # K90 的 ZRAM/LZ4KDS 编入 Image，不走通用 use_zram 模块流程；此处仅用于构建摘要展示
-      use_zram: ${{ inputs.use_lz4kds }}
+      # K90 的 ZRAM/LZ4KDS 编入 Image，不走通用 use_zram 模块流程（固定 false）
+      use_zram: false
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
-      use_rekernel: ${{ inputs.use_rekernel }}
-      use_kpm: false
+      use_rekernel: ${{ inputs.use_rekernel || false }}
+      use_kpm: ${{ inputs.use_kpm || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
       skip_incompatible: ${{ inputs.skip_incompatible || false }}
-      droidspaces: "off"
-      droidspaces_ntsync: false
+      droidspaces: ${{ inputs.droidspaces || 'off' }}
+      droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
       artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
       version: ${{ inputs.version || '' }}
       build_time: ${{ inputs.build_time || '' }}

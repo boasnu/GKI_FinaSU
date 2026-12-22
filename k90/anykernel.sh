@@ -5,7 +5,7 @@
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=K90 (annibale) GKI 6.6.118 FinaSU + SUSFS
+kernel.string=K90 (annibale) GKI 6.6.163 FinaSU + SUSFS
 do.devicecheck=1
 do.modules=0
 do.systemless=0

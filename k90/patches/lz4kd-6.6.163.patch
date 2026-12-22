@@ -37,7 +37,7 @@ diff -u a/lib/Makefile b/lib/Makefile
 diff -u a/crypto/Kconfig b/crypto/Kconfig
 --- a/crypto/Kconfig
 +++ b/crypto/Kconfig
-@@ -1268,6 +1268,22 @@
+@@ -1267,6 +1267,22 @@
  
  	  See https://github.com/lz4/lz4 for further information.
  
@@ -177,7 +177,7 @@ diff -u a/drivers/block/zram/zcomp.c b/drivers/block/zram/zcomp.c
 diff -u a/kernel/module/main.c b/kernel/module/main.c
 --- a/kernel/module/main.c
 +++ b/kernel/module/main.c
-@@ -2387,13 +2387,26 @@
+@@ -2594,13 +2594,26 @@
  
  /* module_blacklist is a comma-separated list of module names */
  static char *module_blacklist;
@@ -205,7 +205,7 @@ diff -u a/kernel/module/main.c b/kernel/module/main.c
  
  	for (p = module_blacklist; *p; p += len) {
  		len = strcspn(p, ",");
-@@ -2402,6 +2415,12 @@
+@@ -2609,6 +2622,12 @@
  		if (p[len] == ',')
  			len++;
  	}
@@ -218,7 +218,7 @@ diff -u a/kernel/module/main.c b/kernel/module/main.c
  	return false;
  }
  core_param(module_blacklist, module_blacklist, charp, 0400);
-@@ -2850,10 +2869,6 @@
+@@ -3057,10 +3076,6 @@
  	 * Now that we know we have the correct module name, check
  	 * if it's blacklisted.
  	 */
@@ -229,7 +229,7 @@ diff -u a/kernel/module/main.c b/kernel/module/main.c
  
  	err = rewrite_section_headers(info, flags);
  	if (err)
-@@ -2914,6 +2929,11 @@
+@@ -3121,6 +3136,11 @@
  	err = early_mod_check(info, flags);
  	if (err)
  		goto free_copy;

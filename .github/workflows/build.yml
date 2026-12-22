@@ -139,6 +139,11 @@ on:
         required: false
         type: boolean
         default: false
+      source_commit:
+        description: "固定内核源码提交（可选，如 android15-6.6-lts 的 Merge 6.6.163 提交；留空=跟随分支 HEAD）"
+        required: false
+        type: string
+        default: ""
 
 jobs:
   build-kernel:
@@ -191,6 +196,7 @@ jobs:
           echo "设备适配      : ${{ inputs.device || '通用 GKI' }}"
           echo "LZ4KDS 压缩   : ${{ inputs.use_lz4kds }}"
           echo "zstd 重压缩   : ${{ inputs.use_zram_zstd }}"
+          echo "固定源码提交  : ${{ inputs.source_commit || '跟随分支 HEAD' }}"
           echo "========================================"
 
       - name: 校验设备与压缩参数
@@ -542,6 +548,64 @@ jobs:
           done
 
           echo "REMOTE_BRANCH=$REMOTE_BRANCH" >> $GITHUB_ENV
+
+      - name: 固定内核源码提交（可选）
+        if: inputs.source_commit != ''
+        working-directory: ${{ env.KERNEL_ROOT }}
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -uo pipefail
+          PIN="$SOURCE_COMMIT"
+          COMMON="$KERNEL_ROOT/common"
+          if [[ ! "$PIN" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=固定源码提交无效::source_commit 必须是 40 位小写十六进制提交哈希: $PIN"
+            exit 1
+          fi
+          echo "==> 固定内核源码到提交: $PIN"
+          ok=0
+          # 1) 在 repo 检出的 common 仓库中按提交浅拉取（保留 .git，版本脚本仍可用）
+          if git -C "$COMMON" fetch --depth 1 origin "$PIN" 2>/dev/null \
+             && git -C "$COMMON" checkout -q --detach FETCH_HEAD; then
+            ok=1
+            echo "已通过 git fetch 检出 $PIN"
+          fi
+          # 2) 回退：gitiles archive 覆盖 common 源码（googlesource，重试）
+          if [ "$ok" != 1 ]; then
+            echo "git fetch 按提交失败，回退为 gitiles archive 下载..."
+            rm -rf "$COMMON" && mkdir -p "$COMMON"
+            for attempt in 1 2 3 4; do
+              rm -f /tmp/kernel-pin.tar.gz
+              if curl -fSL --retry 5 --retry-delay 5 --connect-timeout 30 \
+                   -o /tmp/kernel-pin.tar.gz "https://android.googlesource.com/kernel/common/+archive/$PIN.tar.gz" \
+                 && tar -xzf /tmp/kernel-pin.tar.gz -C "$COMMON"; then
+                ok=1
+                echo "已从 gitiles archive 解压 $PIN（第 $attempt 次尝试）"
+                break
+              fi
+              echo "archive 下载失败（第 $attempt 次尝试），稍后重试..."
+              sleep 5
+            done
+            rm -f /tmp/kernel-pin.tar.gz
+          fi
+          if [ "$ok" != 1 ]; then
+            echo "::error title=固定内核源码失败::无法获取提交 $PIN 的源码（git fetch 与 archive 均失败）"
+            exit 1
+          fi
+          # 校验固定提交确实生效
+          VER=$(sed -n 's/^VERSION = //p' "$COMMON/Makefile" 2>/dev/null || true)
+          PAT=$(sed -n 's/^PATCHLEVEL = //p' "$COMMON/Makefile" 2>/dev/null || true)
+          SUB=$(sed -n 's/^SUBLEVEL = //p' "$COMMON/Makefile" 2>/dev/null || true)
+          echo "固定后源码版本: ${VER}.${PAT}.${SUB}"
+          if [ -z "$SUB" ]; then
+            echo "::error title=固定内核源码失败::无法读取 $COMMON/Makefile 版本"
+            exit 1
+          fi
+          if [[ "${{ inputs.sub_level }}" =~ ^[0-9]+$ ]] && [ "$SUB" != "${{ inputs.sub_level }}" ]; then
+            echo "::error title=固定源码版本不匹配::源码 SUBLEVEL=$SUB，期望 ${{ inputs.sub_level }}（commit $PIN）"
+            exit 1
+          fi
+          echo "SOURCE_COMMIT=$PIN" >> "$GITHUB_ENV"
 
       - name: 提取实际子版本号
         run: |
@@ -913,11 +977,44 @@ jobs:
             exit 1
           fi
           echo "追加 K90 设备配置片段: $K90_FRAGMENT"
-          # 仅追加 CONFIG 行（跳过说明性注释，避免注释进入 bazel defconfig_fragment）
-          grep -E '^[[:space:]]*(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set)' "$K90_FRAGMENT" >> "$DEFCONFIG" \
-            || { echo "::error title=K90 配置片段无效::未从 $K90_FRAGMENT 读到任何 CONFIG 行"; exit 1; }
-          grep -q '^CONFIG_DEFAULT_BBR=y$' "$DEFCONFIG" || { echo "::error title=K90 配置片段校验失败::缺少 CONFIG_DEFAULT_BBR=y"; exit 1; }
-          grep -q '^CONFIG_NET_SCH_CAKE=y$' "$DEFCONFIG" || { echo "::error title=K90 配置片段校验失败::缺少 CONFIG_NET_SCH_CAKE=y"; exit 1; }
+          # 仅读取 CONFIG 行（跳过说明性注释，避免注释进入 bazel defconfig_fragment）
+          TMP_FRAG=$(mktemp)
+          grep -E '^[[:space:]]*(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set)' "$K90_FRAGMENT" > "$TMP_FRAG" || true
+          [ -s "$TMP_FRAG" ] || { rm -f "$TMP_FRAG"; echo "::error title=K90 配置片段无效::未从 $K90_FRAGMENT 读到任何 CONFIG 行"; exit 1; }
+          appended=0
+          while IFS= read -r line; do
+            line="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            [ -n "$line" ] || continue
+            sym="${line%%=*}"
+            sym="${sym#\# }"
+            sym="${sym%% *}"
+            # 网络增强步骤会自行写入默认拥塞控制与 CAKE；启用时跳过片段里的对应项，避免重复/choice 冲突
+            if [ "${{ inputs.use_net_enhance }}" = "true" ]; then
+              case "$sym" in
+                CONFIG_DEFAULT_BBR|CONFIG_NET_SCH_CAKE) echo "网络增强已启用，跳过片段项: $line"; continue ;;
+              esac
+            fi
+            # 已有相同设置则跳过；同一符号已有不同设置则替换。
+            # 关键：不能让 defconfig 出现同一符号的重复新增行，否则抽取出的 ksu.fragment
+            # 会包含重复项，Kleaf kernel_config 校验会报 "expected '...\\n...'" 并失败。
+            if grep -qxF "$line" "$DEFCONFIG"; then
+              continue
+            fi
+            if grep -q "^${sym}=" "$DEFCONFIG"; then
+              sed -i "s|^${sym}=.*|${line}|" "$DEFCONFIG"
+            elif grep -q "^# ${sym} is not set" "$DEFCONFIG"; then
+              sed -i "s|^# ${sym} is not set|${line}|" "$DEFCONFIG"
+            else
+              echo "$line" >> "$DEFCONFIG"
+            fi
+            appended=$((appended + 1))
+          done < "$TMP_FRAG"
+          rm -f "$TMP_FRAG"
+          echo "K90 设备配置片段处理完成（新增/更新 $appended 项）"
+          if [ "${{ inputs.use_net_enhance }}" != "true" ]; then
+            grep -q '^CONFIG_DEFAULT_BBR=y$' "$DEFCONFIG" || { echo "::error title=K90 配置片段校验失败::缺少 CONFIG_DEFAULT_BBR=y"; exit 1; }
+            grep -q '^CONFIG_NET_SCH_CAKE=y$' "$DEFCONFIG" || { echo "::error title=K90 配置片段校验失败::缺少 CONFIG_NET_SCH_CAKE=y"; exit 1; }
+          fi
           echo "K90 设备配置片段追加完成（保持原有 CONFIG_LOCALVERSION 命名形状）"
 
       - name: 集成 NoMount 挂载元模块
@@ -1326,9 +1423,9 @@ jobs:
           K90_DIR="$GITHUB_WORKSPACE/k90"
           K90_SRC="$K90_DIR/lz4kd"
           K90_PATCH_DIR="$K90_DIR/patches"
-          PATCH_LZ4KD="$K90_PATCH_DIR/lz4kd-6.6.118.patch"
-          PATCH_LZ4KDS="$K90_PATCH_DIR/0001-zram-lz4kds-6.6.118.patch"
-          PATCH_ZSTD="$K90_PATCH_DIR/0002-zram-default-recomp-zstd.patch"
+          PATCH_LZ4KD="$K90_PATCH_DIR/lz4kd-6.6.163.patch"
+          PATCH_LZ4KDS="$K90_PATCH_DIR/0001-zram-lz4kds-6.6.163.patch"
+          PATCH_ZSTD="$K90_PATCH_DIR/0002-zram-default-recomp-zstd-6.6.163.patch"
 
           k90_fail() {
             echo "::error title=K90 LZ4KDS 失败::$1"
@@ -2108,8 +2205,6 @@ jobs:
             sed -i '/^CONFIG_LOCALVERSION=/ s/="\([^"]*\)"/="'"$CLEAN_VERSION"'"/' ./common/arch/arm64/configs/gki_defconfig
           elif [ ! -f "build/build.sh" ]; then
             cd ./common
-            BID="ab$((RANDOM % 90000000 + 10000000))"
-            GHASH=$(git rev-parse --verify HEAD | cut -c1-13)
             case "${{ inputs.android_version }}-${{ inputs.kernel_version }}" in
               "android14-6.1")  KMI_TAG="android14-11" ;;
               "android15-6.6")  KMI_TAG="android15-8" ;;
@@ -2118,11 +2213,26 @@ jobs:
             esac
 
             if [ "${{ inputs.kernel_version }}" = "6.1" ]; then
-              KMI_LOCAL="-${KMI_TAG}-g${GHASH}-${BID}-4k"
+              if [ "${{ inputs.device }}" = "k90" ]; then
+                KMI_LOCAL="-${KMI_TAG}-g0908354dac1b-ab16143355-4k"
+              else
+                BID="ab$((RANDOM % 90000000 + 10000000))"
+                GHASH=$(git rev-parse --verify HEAD | cut -c1-13)
+                KMI_LOCAL="-${KMI_TAG}-g${GHASH}-${BID}-4k"
+              fi
               sed -i "\$s|echo \"\$res\"|echo \"${KMI_LOCAL}\"|" ./scripts/setlocalversion 2>/dev/null || true
               sed -i "/^CONFIG_LOCALVERSION=/ s/=\"[^\"]*\"/=\"${KMI_LOCAL}\"/" ./arch/arm64/configs/gki_defconfig 2>/dev/null || true
             else
-              SUFFIX="-${KMI_TAG}-g${GHASH}-${BID}"
+              if [ "${{ inputs.device }}" = "k90" ]; then
+                # K90 指定内核名：6.6.x-android15-8-g0908354dac1b-ab16143355-4k
+                # （g0908354dac1b-ab16143355 为原厂 K90 内核名中的提交/构建号段，固定写入；
+                #  -4k 仍由 gki_defconfig 的 CONFIG_LOCALVERSION="-4k" 提供）
+                SUFFIX="-${KMI_TAG}-g0908354dac1b-ab16143355"
+              else
+                BID="ab$((RANDOM % 90000000 + 10000000))"
+                GHASH=$(git rev-parse --verify HEAD | cut -c1-13)
+                SUFFIX="-${KMI_TAG}-g${GHASH}-${BID}"
+              fi
               perl -i -0777 -pe 's/(.*)echo "\$\{KERNELVERSION\}\$\{file_localversion\}\$\{config_localversion\}\$\{LOCALVERSION\}\$\{scm_version\}"/$1echo "\$\{KERNELVERSION\}'"${SUFFIX}"'\$\{config_localversion\}"/s' ./scripts/setlocalversion 2>/dev/null || true
             fi
           fi

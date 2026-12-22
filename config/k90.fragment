@@ -1,19 +1,16 @@
-# K90 (annibale) 6.6.118 GKI 设备配置片段（build.yml 在 device=k90 时追加到 gki_defconfig）。
+# K90 (annibale) 6.6.163 GKI 设备配置片段（build.yml 在 device=k90 时合并进 gki_defconfig）。
 # 仅包含不触碰 KMI ABI 的安全项；CONFIG_KSU / SUSFS 等由通用步骤负责。
-# 不要在此设置内核本地版本后缀：保持现有 6.6.118-android15-8-g<hash>-ab<bid>-4k 命名，与原厂一致。
-# 说明：KALLSYMS_ALL / TMPFS_XATTR / TMPFS_POSIX_ACL 也会由通用「配置内核选项」步骤追加，
-# 少量重复行在 bazel defconfig_fragment 合并时无害。
+# 不要在此写入 CONFIG_LOCALVERSION：保持现有 6.6.163-android15-8-g0908354dac1b-ab16143355-4k 命名。
+#
+# 注意：KALLSYMS_ALL / TMPFS_XATTR / TMPFS_POSIX_ACL 由通用「配置内核选项」步骤追加，
+# IKHEADERS / OVERLAY_FS / TCP_CONG_ADVANCED / TCP_CONG_BBR 已在 6.6.163 gki_defconfig 中，
+# 这里不要重复写入——重复行会让抽取出的 ksu.fragment 出现重复项，Kleaf kernel_config 会报错。
+# 「应用 K90 设备配置片段」步骤也会对已有符号去重/替换，作为第二道保险。
 
-# eBPF 类工具（Scene / hideSceneport 等）依赖完整 kallsyms 与 IKHEADERS
+# eBPF 类工具（Scene / hideSceneport 等）依赖完整 kallsyms
 CONFIG_KALLSYMS=y
-CONFIG_KALLSYMS_ALL=y
-CONFIG_IKHEADERS=m
-CONFIG_OVERLAY_FS=y
-CONFIG_TMPFS_XATTR=y
-CONFIG_TMPFS_POSIX_ACL=y
 
 # 默认 BBR + CAKE（纯网络选项，不改变导出的结构体/类型，stock 模块 CRC 不受影响）
-CONFIG_TCP_CONG_ADVANCED=y
-CONFIG_TCP_CONG_BBR=y
+# use_net_enhance=true 时该步骤会自行写入 BBRv3/BBR 与 CAKE，本片段中的对应项会被跳过。
 CONFIG_DEFAULT_BBR=y
 CONFIG_NET_SCH_CAKE=y
