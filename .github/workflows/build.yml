@@ -140,11 +140,6 @@ on:
         required: false
         type: boolean
         default: false
-      merge_google_ack:
-        description: "K90：从固定提交合并 Google android15-6.6-lts"
-        required: false
-        type: boolean
-        default: false
       source_commit:
         description: "固定内核源码提交（可选，如 android15-6.6-lts 的 Merge 6.6.163 提交；留空=跟随分支 HEAD）"
         required: false
@@ -555,17 +550,8 @@ jobs:
 
           echo "REMOTE_BRANCH=$REMOTE_BRANCH" >> $GITHUB_ENV
 
-      - name: K90 合并 Google Android common LTS
-        if: inputs.merge_google_ack
-        working-directory: ${{ env.KERNEL_ROOT }}/common
-        env:
-          SOURCE_COMMIT: ${{ inputs.source_commit }}
-        run: |
-          [[ "${{ inputs.device }}" == k90 && "${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.os_patch_level }}" == android15-6.6-lts ]] || exit 1
-          bash "$GITHUB_WORKSPACE/k90/tools/merge-google.sh"
-
       - name: 固定内核源码提交（可选）
-        if: inputs.source_commit != '' && !inputs.merge_google_ack
+        if: inputs.source_commit != ''
         working-directory: ${{ env.KERNEL_ROOT }}
         env:
           SOURCE_COMMIT: ${{ inputs.source_commit }}

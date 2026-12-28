@@ -14,7 +14,7 @@
 
 name: 内核构建 - 红米 K90 (annibale 6.6.163 GKI)
 
-run-name: "K90 · ${{ inputs.merge_google_ack && 'Google android15-6.6-lts' || '6.6.163' }} · ${{ inputs.kernelsu_variant }}"
+run-name: "K90 6.6.163 · 6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026 · ${{ inputs.kernelsu_variant }}"
 
 permissions:
   contents: write
@@ -32,11 +32,6 @@ on:
           - BakaSU
           - SukiSU-Nova
         default: FinaSU
-      merge_google_ack:
-        description: "从 6.6.163 合并 Google android15-6.6-lts（补丁可能不兼容）"
-        required: false
-        type: boolean
-        default: false
       build_channel:
         description: "构建管理器通道"
         required: false
@@ -139,7 +134,7 @@ on:
 
 jobs:
   build-k90:
-    name: "K90-${{ inputs.merge_google_ack && 'Google-LTS' || '6.6.163' }}-${{ inputs.kernelsu_variant }}"
+    name: "6.6.163-android15-8-g0908354dac1b-ab16143355-4k-K90-${{ inputs.kernelsu_variant }}"
     needs: get-ksu-manager
     # 管理器作业失败时不阻塞内核构建；ksuCommit / 证书为空时 build.yml 会回退到最新 Release / main HEAD
     if: ${{ !cancelled() }}
@@ -149,12 +144,11 @@ jobs:
       android_version: "android15"
       kernel_version: "6.6"
       sub_level: "X"
-      display_sub: ${{ inputs.merge_google_ack && 'X' || '163' }}
+      display_sub: "163"
       os_patch_level: "lts"
       # 固定源码到 android15-6.6-lts Merge 6.6.163（Linux 6.6.163，KMI gen 8）
       source_commit: "9d865c8e0a4043410af4202da662753cd6529c21"
       device: "k90"
-      merge_google_ack: ${{ inputs.merge_google_ack }}
       ksu_variant: ${{ inputs.kernelsu_variant }}
       build_channel: ${{ inputs.build_channel }}
       ksu_commit: ${{ needs.get-ksu-manager.outputs.ksuCommit }}
