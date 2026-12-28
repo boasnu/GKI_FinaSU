@@ -24,12 +24,13 @@ on:
   workflow_dispatch:
     inputs:
       kernelsu_variant:
-        description: "KernelSU 变体（BakaSU 仅启用管理功能，不启用 SUSFS）"
+        description: "KernelSU 变体（BakaSU 和 SukiSU-Nova 仅启用管理功能，不启用 SUSFS）"
         required: true
         type: choice
         options:
           - FinaSU
           - BakaSU
+          - SukiSU-Nova
         default: FinaSU
       merge_google_ack:
         description: "从 6.6.163 合并 Google android15-6.6-lts（补丁可能不兼容）"
@@ -74,7 +75,7 @@ on:
         type: boolean
         default: false
       use_kpm:
-        description: "KPM 功能（仅SukiSU-Nova支持，开启未修补；FinaSU 将忽略）"
+        description: "KPM 功能（K90 的 SukiSU-Nova 管理构建固定关闭）"
         required: true
         type: boolean
         default: false
@@ -167,13 +168,13 @@ jobs:
       use_zram_zstd: ${{ inputs.use_zram_zstd }}
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
-      use_kpm: ${{ inputs.use_kpm || false }}
+      use_kpm: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_kpm || false }}
       use_rekernel: ${{ inputs.use_rekernel || false }}
-      use_nomount: ${{ inputs.use_nomount || false }}
+      use_nomount: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_nomount || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
       supp_op: ${{ inputs.supp_op || false }}
-      enable_susfs: ${{ inputs.kernelsu_variant != 'BakaSU' && inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
-      ksu_mode: ${{ inputs.kernelsu_variant == 'BakaSU' && inputs.ksu_mode != '禁用KSU' && '禁用SUSFS' || inputs.ksu_mode }}
+      enable_susfs: ${{ inputs.kernelsu_variant == 'FinaSU' && inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
+      ksu_mode: ${{ inputs.kernelsu_variant != 'FinaSU' && inputs.ksu_mode != '禁用KSU' && '禁用SUSFS' || inputs.ksu_mode }}
       droidspaces: ${{ inputs.droidspaces || 'off' }}
       droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
       artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
@@ -185,14 +186,14 @@ jobs:
     with:
       kernelsu_variant: ${{ inputs.kernelsu_variant }}
       build_channel: ${{ inputs.build_channel }}
-      ksu_mode: ${{ inputs.kernelsu_variant == 'BakaSU' && inputs.ksu_mode != '禁用KSU' && '禁用SUSFS' || inputs.ksu_mode }}
-      use_nomount: ${{ inputs.use_nomount || false }}
+      ksu_mode: ${{ inputs.kernelsu_variant != 'FinaSU' && inputs.ksu_mode != '禁用KSU' && '禁用SUSFS' || inputs.ksu_mode }}
+      use_nomount: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_nomount || false }}
       # K90 的 ZRAM/LZ4KDS 编入 Image，不走通用 use_zram 模块流程（固定 false）
       use_zram: false
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
       use_rekernel: ${{ inputs.use_rekernel || false }}
-      use_kpm: ${{ inputs.use_kpm || false }}
+      use_kpm: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_kpm || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
       skip_incompatible: ${{ inputs.skip_incompatible || false }}
       droidspaces: ${{ inputs.droidspaces || 'off' }}
