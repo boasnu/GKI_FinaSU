@@ -26,14 +26,27 @@ apply_bakasu() {
 }
 
 apply_sukisu() {
-  local kbuild=""
-  for f in "$KSU_DIR/kernel/Kbuild" "$KSU_DIR/kernel/Makefile"; do
-    if [ -f "$f" ]; then kbuild="$f"; break; fi
+  local target=""
+  local pat=$(echo "${PATTERNS[sukisu_branch]}" | base64 -d)
+  # 新布局把版本定义移到 kernel/kbuild-config/version.mk，旧布局在
+  # kernel/Kbuild（main）或 kernel/Makefile（builtin）；优先替换真正包含
+  # 该模式的文件，找不到时退回旧路径（保持原有行为）。
+  for f in "$KSU_DIR/kernel/kbuild-config/version.mk" \
+           "$KSU_DIR/kernel/Kbuild" \
+           "$KSU_DIR/kernel/Makefile"; do
+    if [ -f "$f" ] && grep -qF "$pat" "$f"; then
+      target="$f"
+      break
+    fi
   done
-  if [ -n "$kbuild" ]; then
-    local pat=$(echo "${PATTERNS[sukisu_branch]}" | base64 -d)
-    sed -i "s/${pat}/@${BRAND}/" "$kbuild"
-    local rel="${kbuild#${KSU_DIR}/}"
+  if [ -z "$target" ]; then
+    for f in "$KSU_DIR/kernel/Kbuild" "$KSU_DIR/kernel/Makefile"; do
+      if [ -f "$f" ]; then target="$f"; break; fi
+    done
+  fi
+  if [ -n "$target" ]; then
+    sed -i "s/${pat}/@${BRAND}/" "$target"
+    local rel="${target#${KSU_DIR}/}"
     git -C "$KSU_DIR" update-index --skip-worktree "$rel"
   fi
 }
