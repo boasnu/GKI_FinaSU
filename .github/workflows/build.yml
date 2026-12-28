@@ -357,6 +357,14 @@ jobs:
             fi
             echo "使用 K90 专用 AnyKernel3 配置 (annibale, boot-only)..."
             cp "$K90_AK3_SH" AnyKernel3/anykernel.sh || { echo "::error::复制 K90 anykernel.sh 失败"; exit 1; }
+            # 显示串随所选 KSU 变体 / 模式变化，避免 BakaSU/SukiSU-Nova 包仍显示 FinaSU
+            K90_KSU_STRING="${{ inputs.ksu_variant }} + SUSFS"
+            if [ "${{ inputs.ksu_mode }}" = "禁用KSU" ]; then
+              K90_KSU_STRING="KSU-free"
+            elif [ "${{ inputs.ksu_mode }}" = "禁用SUSFS" ]; then
+              K90_KSU_STRING="${{ inputs.ksu_variant }}"
+            fi
+            sed -i "s|^kernel.string=.*|kernel.string=K90 (annibale) GKI 6.6.163 ${K90_KSU_STRING}|" AnyKernel3/anykernel.sh
             chmod +x AnyKernel3/anykernel.sh
           fi
 

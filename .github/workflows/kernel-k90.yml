@@ -9,8 +9,10 @@
 #     SUBLEVEL=163（6.6.163）；source_commit 固定到上述 6.6.163 合并提交。
 #   - build_time 默认 Thu Aug 20 09:40:32 UTC 2026，配合 build.yml 的 mkcompile_h
 #     补丁生成 "#1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026"；可自定义覆盖。
-#   - 功能开关对齐 kernel-a15-6-6.yml（含 KPM/Re-Kernel/NoMount/CVE/Droidspaces/
+#   - 功能开关对齐 kernel-a15-6-6.yml（含 Re-Kernel/NoMount/CVE/Droidspaces/
 #     NTSync/supp_op 等）；use_zram 固定 false，K90 走专用 LZ4KDS + zstd 栈。
+#   - kernelsu_variant 可选 FinaSU / BakaSU / SukiSU-Nova，三者均支持 SUSFS
+#     （BakaSU 为内置 SUSFS；SukiSU-Nova 启用 SUSFS 时检出 builtin 分支）。
 
 name: 内核构建 - 红米 K90 (annibale 6.6.163 GKI)
 
@@ -24,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       kernelsu_variant:
-        description: "KernelSU 变体（BakaSU 和 SukiSU-Nova 仅启用管理功能，不启用 SUSFS）"
+        description: "KernelSU 变体（均支持 SUSFS）"
         required: true
         type: choice
         options:
@@ -66,11 +68,6 @@ on:
         default: true
       use_net_enhance:
         description: "启用 网络增强 (BBRv3 + IPSet + Qdisc + CIFS)"
-        required: true
-        type: boolean
-        default: false
-      use_kpm:
-        description: "KPM 功能（K90 的 SukiSU-Nova 管理构建固定关闭）"
         required: true
         type: boolean
         default: false
@@ -162,13 +159,12 @@ jobs:
       use_zram_zstd: ${{ inputs.use_zram_zstd }}
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
-      use_kpm: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_kpm || false }}
       use_rekernel: ${{ inputs.use_rekernel || false }}
       use_nomount: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_nomount || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
       supp_op: ${{ inputs.supp_op || false }}
-      enable_susfs: ${{ inputs.kernelsu_variant == 'FinaSU' && inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
-      ksu_mode: ${{ inputs.kernelsu_variant != 'FinaSU' && inputs.ksu_mode != '禁用KSU' && '禁用SUSFS' || inputs.ksu_mode }}
+      enable_susfs: ${{ inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
+      ksu_mode: ${{ inputs.ksu_mode }}
       droidspaces: ${{ inputs.droidspaces || 'off' }}
       droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
       artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
@@ -180,14 +176,13 @@ jobs:
     with:
       kernelsu_variant: ${{ inputs.kernelsu_variant }}
       build_channel: ${{ inputs.build_channel }}
-      ksu_mode: ${{ inputs.kernelsu_variant != 'FinaSU' && inputs.ksu_mode != '禁用KSU' && '禁用SUSFS' || inputs.ksu_mode }}
+      ksu_mode: ${{ inputs.ksu_mode }}
       use_nomount: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_nomount || false }}
       # K90 的 ZRAM/LZ4KDS 编入 Image，不走通用 use_zram 模块流程（固定 false）
       use_zram: false
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
       use_rekernel: ${{ inputs.use_rekernel || false }}
-      use_kpm: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_kpm || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
       skip_incompatible: ${{ inputs.skip_incompatible || false }}
       droidspaces: ${{ inputs.droidspaces || 'off' }}

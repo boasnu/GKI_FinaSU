@@ -67,7 +67,7 @@ Built upon [AnyKernel3](https://github.com/osm0sis/AnyKernel3), this repository 
      - `最新 (HEAD)`: kernel pinned to the default-branch HEAD, and the manager is the newest build whose version matches HEAD (FinaSU uses the latest Release), so kernel and manager never drift apart
      - Both channels print the selected channel, pinned commit and manager version in the logs and the run summary
    - Feature switches: `enable_susfs`, `use_zram`, `use_bbg`, `use_net_enhance`, `use_kpm`, `skip_incompatible`, etc.
-   - **Redmi K90 (annibale)**: pick `kernel-k90.yml` instead. It pins the AOSP `android15-6.6-lts` Merge 6.6.163 commit (`9d865c8e`, Linux 6.6.163) with kernel name `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`, and enables FinaSU + SUSFS + LZ4KDS (default zram compressor) + zstd multi-level recompression by default; it produces a boot-only AnyKernel3 for `annibale` only (no standalone boot.img). Details, flashing notes and risks: [docs/K90.md](docs/K90.md)
+   - **Redmi K90 (annibale)**: pick `kernel-k90.yml` instead. It pins the AOSP `android15-6.6-lts` Merge 6.6.163 commit (`9d865c8e`, Linux 6.6.163) with kernel name `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`, and enables FinaSU + SUSFS + LZ4KDS (default zram compressor) + zstd multi-level recompression by default; it produces a boot-only AnyKernel3 for `annibale` only (no standalone boot.img). The workflow also offers BakaSU and SukiSU-Nova variants, all with SUSFS support. Details, flashing notes and risks: [docs/K90.md](docs/K90.md)
 4. Once the build finishes, download the **Artifacts** from the run page:
    - `AnyKernel3.zip` — flashable zip (recommended; flash via custom Recovery or KSU)
    - `boot.img` / `boot-gz.img` / `boot-lz4.img` — boot images for each compression format (not produced for K90, which ships AnyKernel3 only)
@@ -194,7 +194,7 @@ A commit is a hash string representing the state of a repository at a certain po
      - `最新 (HEAD)`：内核锁定默认分支 HEAD，管理器取与 HEAD 版本号一致的最新构建（FinaSU 用最新 Release），避免内核与管理器版本错位
      - 两个通道的日志与运行摘要（Summary）都会打印实际选用的通道、提交与管理器版本
    - 功能开关：`enable_susfs`、`use_zram`、`use_bbg`、`use_net_enhance`、`use_kpm`、`skip_incompatible` 等 
-   - **红米 K90 (annibale)**：改选 `kernel-k90.yml`。该工作流固定 AOSP `android15-6.6-lts` 的 Merge 6.6.163 提交（`9d865c8e`，Linux 6.6.163），内核名 `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`，默认启用 FinaSU + SUSFS + LZ4KDS（默认 ZRAM 压缩算法）+ zstd 多级重压缩，只产出适用于 `annibale` 的 boot-only AnyKernel3（不生成独立 boot.img）。特性、刷机说明与风险见 [docs/K90.md](docs/K90.md)
+   - **红米 K90 (annibale)**：改选 `kernel-k90.yml`。该工作流固定 AOSP `android15-6.6-lts` 的 Merge 6.6.163 提交（`9d865c8e`，Linux 6.6.163），内核名 `6.6.163-android15-8-g0908354dac1b-ab16143355-4k #1 SMP PREEMPT Thu Aug 20 09:40:32 UTC 2026`，默认启用 FinaSU + SUSFS + LZ4KDS（默认 ZRAM 压缩算法）+ zstd 多级重压缩，只产出适用于 `annibale` 的 boot-only AnyKernel3（不生成独立 boot.img）。工作流也可选 BakaSU 与 SukiSU-Nova 变体，均支持 SUSFS。特性、刷机说明与风险见 [docs/K90.md](docs/K90.md)
 4. 构建完成后，在本次运行页面下载 **Artifacts**：
    - `AnyKernel3.zip` —— 卡刷包（推荐，配合自定义 Recovery 或 KSU 刷入）
    - `boot.img` / `boot-gz.img` / `boot-lz4.img` —— 每种压缩格式的 boot 镜像（K90 不生成，只提供 AnyKernel3）
