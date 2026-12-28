@@ -13,6 +13,7 @@
 #     NTSync/supp_op 等）；use_zram 固定 false，K90 走专用 LZ4KDS + zstd 栈。
 #   - kernelsu_variant 可选 FinaSU / BakaSU / SukiSU-Nova，三者均支持 SUSFS
 #     （BakaSU 为内置 SUSFS；SukiSU-Nova 启用 SUSFS 时检出 builtin 分支）。
+#   - KPM 可选（SukiSU-Nova 支持；FinaSU 忽略，BakaSU 无 CONFIG_KPM 时自动跳过）。
 
 name: 内核构建 - 红米 K90 (annibale 6.6.163 GKI)
 
@@ -68,6 +69,11 @@ on:
         default: true
       use_net_enhance:
         description: "启用 网络增强 (BBRv3 + IPSet + Qdisc + CIFS)"
+        required: true
+        type: boolean
+        default: false
+      use_kpm:
+        description: "KPM 功能（SukiSU-Nova 支持；其他变体按内核支持情况启用/跳过）"
         required: true
         type: boolean
         default: false
@@ -159,6 +165,7 @@ jobs:
       use_zram_zstd: ${{ inputs.use_zram_zstd }}
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
+      use_kpm: ${{ inputs.use_kpm || false }}
       use_rekernel: ${{ inputs.use_rekernel || false }}
       use_nomount: ${{ inputs.kernelsu_variant != 'SukiSU-Nova' && inputs.use_nomount || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
@@ -182,6 +189,7 @@ jobs:
       use_zram: false
       use_bbg: ${{ inputs.use_bbg }}
       use_net_enhance: ${{ inputs.use_net_enhance }}
+      use_kpm: ${{ inputs.use_kpm || false }}
       use_rekernel: ${{ inputs.use_rekernel || false }}
       cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
       skip_incompatible: ${{ inputs.skip_incompatible || false }}
